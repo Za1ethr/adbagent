@@ -1,0 +1,8 @@
+/target
+*.log
+
+# Internal development notes (kept locally, not part of the public repository).
+/FIELD_NOTES.md
+/NEXT_CLEANUP.md
+/REVIEW_v0.1.0.md
+/TASK_v*.md
