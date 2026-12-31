@@ -206,6 +206,24 @@ impl Adb {
         Ok(parse_devices(&out.stdout_string()))
     }
 
+    /// List devices, reconnecting the saved wireless address once when nothing is
+    /// online. This keeps `devices` consistent with `resolve_serial`, which already
+    /// reconnects after the adb server disappears (common in proot/app switches).
+    pub fn list_devices_reconnect(&mut self) -> Result<Vec<Device>> {
+        let mut devs = self.list_devices()?;
+        if !devs.iter().any(|d| d.state == "device") {
+            if let Ok(st) = state::load() {
+                if let Some(addr) = st.last_address {
+                    if addr.contains(':') {
+                        let _ = self.run(&["connect", &addr], Duration::from_secs(20));
+                        devs = self.list_devices()?;
+                    }
+                }
+            }
+        }
+        Ok(devs)
+    }
+
     /// Pick the serial for the next command, reconnecting the saved wireless
     /// address once if the transport disappeared (common after app switches).
     pub fn resolve_serial(&mut self) -> Result<String> {

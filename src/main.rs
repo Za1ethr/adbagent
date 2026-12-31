@@ -673,7 +673,7 @@ fn run_inner(cli: Cli) -> Result<i32> {
     let mut adb = Adb::new(bin, cli.host, cli.port, cli.serial);
     match cli.cmd {
         Cmd::Doctor => cmd_doctor(&mut adb, json),
-        Cmd::Devices => cmd_devices(&adb, json),
+        Cmd::Devices => cmd_devices(&mut adb, json),
         Cmd::Pair { addr, code } => cmd_pair(&adb, &addr, &code, json),
         Cmd::Connect { addr } => cmd_connect(&adb, &addr, json),
         Cmd::Disconnect { addr } => cmd_disconnect(&adb, addr.as_deref(), json),
@@ -807,8 +807,8 @@ fn shell_err(out: &CmdOutput) -> AppError {
     AppError::new(kind, msg)
 }
 
-fn cmd_devices(adb: &Adb, json: bool) -> Result<i32> {
-    let devs = adb.list_devices()?;
+fn cmd_devices(adb: &mut Adb, json: bool) -> Result<i32> {
+    let devs = adb.list_devices_reconnect()?;
     if json {
         print_json(&json!({ "ok": true, "devices": devs }));
     } else if devs.is_empty() {
@@ -1015,10 +1015,14 @@ fn cmd_disconnect(adb: &Adb, addr: Option<&str>, json: bool) -> Result<i32> {
 
 fn save_probe_status(checks: &[probe::Check]) {
     let mut st = state::load().unwrap_or_default();
-    st.probe_status = checks
-        .iter()
-        .map(|c| (c.id.clone(), c.status.clone()))
-        .collect();
+    for c in checks {
+        // `doctor` runs a read-only probe: its "unknown / skipped" entries must
+        // not erase a real blocked/pass status saved by a full probe.
+        if c.status == "unknown" && st.probe_status.contains_key(&c.id) {
+            continue;
+        }
+        st.probe_status.insert(c.id.clone(), c.status.clone());
+    }
     let _ = state::save(&st);
 }
 
@@ -1743,7 +1747,7 @@ fn cmd_rpc(adb: &mut Adb, cmd: RpcCmd, json: bool) -> Result<i32> {
                 || error_text.contains("SecurityException")
                 || error_text.contains("Permission denial");
             let ok = agent_ok && !blocked;
-            let out = json!({
+            let mut out = json!({
                 "ok": ok,
                 "method": method,
                 "uid": value.get("uid"),
@@ -1752,6 +1756,19 @@ fn cmd_rpc(adb: &mut Adb, cmd: RpcCmd, json: bool) -> Result<i32> {
                 "error": value.get("error"),
                 "blocked": blocked,
             });
+            // Some RPC methods (ping, list) report fields at the top level of the
+            // agent response instead of under "result". Keep those fields so
+            // `rpc call ping` exposes sdk/model/release like the MCP tool does.
+            if let (Some(obj), Some(extra)) = (out.as_object_mut(), value.as_object()) {
+                for (k, v) in extra {
+                    if !matches!(
+                        k.as_str(),
+                        "ok" | "method" | "uid" | "result" | "results" | "error"
+                    ) {
+                        obj.entry(k.clone()).or_insert_with(|| v.clone());
+                    }
+                }
+            }
             if json {
                 print_json(&out);
             } else {
@@ -1771,6 +1788,17 @@ fn cmd_rpc(adb: &mut Adb, cmd: RpcCmd, json: bool) -> Result<i32> {
                 }
                 if let Some(e) = value.get("error").and_then(Value::as_str) {
                     println!("error: {e}");
+                }
+                if let Some(obj) = out.as_object() {
+                    for (k, v) in obj {
+                        if matches!(
+                            k.as_str(),
+                            "ok" | "method" | "uid" | "result" | "results" | "error" | "blocked"
+                        ) {
+                            continue;
+                        }
+                        println!("{k}: {v}");
+                    }
                 }
             }
             Ok(if ok { 0 } else { 1 })
@@ -2601,6 +2629,9 @@ fn cmd_app(adb: &mut Adb, cmd: AppCmd, json: bool) -> Result<i32> {
             let mut output = text.trim().to_string();
             let mut fallback: Option<&str> = None;
             if !ok {
+                // The wireless transport can drop mid-install (proot / app switch).
+                // Reconnect once before the fallback so the push uses a live transport.
+                let _ = adb.resolve_serial();
                 // Some devices reset the streaming-install transport. Fall back to
                 // push + `pm install`, which uses a different adb path.
                 let remote = format!(

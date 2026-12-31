@@ -238,12 +238,16 @@ pub fn probe(adb: &mut Adb, write_probe: bool) -> Result<Vec<Check>> {
         "clipboard_roundtrip",
         "settings_get",
     ];
-    match rpc::call(
-        adb,
-        "batch",
-        &[("methods".to_string(), rpc_methods.join(","))],
-        Duration::from_secs(45),
-    ) {
+    let rpc_params = [("methods".to_string(), rpc_methods.join(","))];
+    let mut rpc_result = rpc::call(adb, "batch", &rpc_params, Duration::from_secs(45));
+    if let Err(e) = &rpc_result {
+        // A dead app_process start can occasionally produce an empty stdout. Retry
+        // once so a transient transport hiccup does not mark every RPC check fail.
+        if e.message.contains("no JSON") {
+            rpc_result = rpc::call(adb, "batch", &rpc_params, Duration::from_secs(45));
+        }
+    }
+    match rpc_result {
         Ok(v) if v.get("ok").and_then(Value::as_bool) == Some(true) => {
             checks.push(check(
                 "rpc.agent",

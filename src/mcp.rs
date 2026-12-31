@@ -211,7 +211,7 @@ fn arg_num(args: &Value, key: &str) -> Option<f64> {
 }
 
 impl McpServer {
-    fn read_resource(&self, uri: &str) -> Result<String> {
+    fn read_resource(&mut self, uri: &str) -> Result<String> {
         match uri {
             "adbagent://capabilities" => {
                 let st = state::load().unwrap_or_default();
@@ -232,7 +232,7 @@ impl McpServer {
                 .unwrap_or_default())
             }
             "adbagent://devices" => {
-                let devs = self.adb.list_devices()?;
+                let devs = self.adb.list_devices_reconnect()?;
                 Ok(serde_json::to_string_pretty(&json!({"devices": devs})).unwrap_or_default())
             }
             "adbagent://state" => {

@@ -58,6 +58,9 @@ case "$cmd" in
       *"Main 'batch'"*)
         echo '{{"ok":true,"method":"batch","uid":2000,"results":{{"input_methods":{{"count":1}},"packages":{{"count":2}}}}}}'
         ;;
+      *"Main 'ping'"*)
+        echo '{{"ok":true,"method":"ping","uid":2000,"sdk":31,"model":"FAKE","release":"12"}}'
+        ;;
       *"Main 'clipboard_get'"*)
         echo '{{"ok":true,"method":"clipboard_get","uid":2000,"result":{{"has_clip":true,"text":"ORIGINAL","via":"binder"}}}}'
         ;;
@@ -368,6 +371,23 @@ fn rpc_list_parses_agent_json() {
     assert_eq!(v["ok"], true);
     assert_eq!(v["uid"], 2000);
     assert_eq!(v["methods"][1], "input_methods");
+}
+
+#[test]
+fn rpc_call_ping_keeps_top_level_fields() {
+    let dir = temp_dir("rpc-ping");
+    let adb = fake_adb(&dir);
+    let out = run(&adb, &dir, &["--json", "rpc", "call", "ping"]);
+    assert!(
+        out.status.success(),
+        "stderr={}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let v = json(&out);
+    assert_eq!(v["ok"], true);
+    assert_eq!(v["sdk"], 31);
+    assert_eq!(v["model"], "FAKE");
+    assert_eq!(v["release"], "12");
 }
 
 #[test]

@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased — 2026-12-31
+
+Wireless ADB verification on OPPO A56 5G (Android 12, user build, uid 2000). Fixes:
+
+- `rpc call ping` now keeps top-level result fields (`sdk`, `model`, `release`); before, only `result`/`results` were forwarded and ping's payload was dropped.
+- `devices` and the MCP `adbagent://devices` resource reconnect the saved wireless address when the adb server restarts, matching the existing auto-reconnect used by other commands.
+- `app install` reconnects once before falling back to push + `pm install` after a dropped transport.
+- `doctor`'s read-only probe no longer downgrades previously saved blocked/pass probe statuses to unknown.
+- `probe` retries the RPC batch once when app_process returns no JSON.
+
 ## 1.0.0 — 2026-12-27
 
 First stable release.
